@@ -48,10 +48,10 @@
       window.OneSignalDeferred = window.OneSignalDeferred || [];
       OneSignalDeferred.push(async function(OneSignal) {
         await OneSignal.init({
-          appId: ONESIGNAL_APP_ID,
-          serviceWorkerParam: { scope: "/housekeeping-ops/" },
-          serviceWorkerPath: "housekeeping-ops/OneSignalSDKWorker.js"
-        });
+  appId: ONESIGNAL_APP_ID,
+  serviceWorkerPath: "/housekeeping-ops/OneSignalSDKWorker.js",
+  serviceWorkerParam: { scope: "/housekeeping-ops/onesignal/" }
+});
 
         var btn = document.getElementById("btnActivarAlertas");
 
