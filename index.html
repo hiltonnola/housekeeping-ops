@@ -39,19 +39,42 @@
     }
   </style>
 
-  <!-- Notificaciones Push (OneSignal) -->
+  <!-- Notificaciones Push Selectivas (OneSignal) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
     var ONESIGNAL_APP_ID = "029f5ecd-e511-4e72-8aa7-df9e18f90568";
+    var hkIframeSource = null;
+    var hkOneSignalRef = null;
+    var hkCurrentSubId = "";
+
+    function hkReadPushSubId() {
+      try {
+        if (hkOneSignalRef && hkOneSignalRef.User && hkOneSignalRef.User.PushSubscription) {
+          var ps = hkOneSignalRef.User.PushSubscription;
+          if (ps.id && ps.optedIn !== false) return String(ps.id);
+        }
+      } catch (_) {}
+      return hkCurrentSubId || "";
+    }
+
+    function hkSendSubToIframe(explicitId) {
+      var subId = explicitId || hkReadPushSubId();
+      if (subId) hkCurrentSubId = subId;
+      if (!hkIframeSource || !hkCurrentSubId) return;
+      try {
+        hkIframeSource.postMessage({ type: "HK_PUSH_SUB", subscriptionId: hkCurrentSubId }, "*");
+      } catch (_) {}
+    }
 
     if (ONESIGNAL_APP_ID && ONESIGNAL_APP_ID.indexOf("PEGA_AQUI") === -1) {
       window.OneSignalDeferred = window.OneSignalDeferred || [];
       OneSignalDeferred.push(async function(OneSignal) {
+        hkOneSignalRef = OneSignal;
         await OneSignal.init({
-  appId: ONESIGNAL_APP_ID,
-  serviceWorkerPath: "/housekeeping-ops/OneSignalSDKWorker.js",
-  serviceWorkerParam: { scope: "/housekeeping-ops/onesignal/" }
-});
+          appId: ONESIGNAL_APP_ID,
+          serviceWorkerPath: "/housekeeping-ops/OneSignalSDKWorker.js",
+          serviceWorkerParam: { scope: "/housekeeping-ops/onesignal/" }
+        });
 
         var btn = document.getElementById("btnActivarAlertas");
 
@@ -64,20 +87,44 @@
         }
 
         actualizarBoton();
-        OneSignal.Notifications.addEventListener("permissionChange", actualizarBoton);
+        hkSendSubToIframe();
+
+        OneSignal.Notifications.addEventListener("permissionChange", function() {
+          actualizarBoton();
+          hkSendSubToIframe();
+        });
+
+        if (OneSignal.User && OneSignal.User.PushSubscription) {
+          OneSignal.User.PushSubscription.addEventListener("change", function(event) {
+            var newId = (event && event.current && event.current.id) ? String(event.current.id) : hkReadPushSubId();
+            hkSendSubToIframe(newId);
+          });
+        }
 
         btn.addEventListener("click", async function() {
           await OneSignal.Notifications.requestPermission();
+          if (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optedIn === false) {
+            try { await OneSignal.User.PushSubscription.optIn(); } catch (_) {}
+          }
           actualizarBoton();
+          hkSendSubToIframe();
         });
       });
     }
 
-    // Puente de vibración para botones en Android
+    // Puente de vibración y sincronización de Subscription ID con la app
     window.addEventListener("message", function(event) {
-      if (!event.data || event.data.type !== "HK_VIBRATE") return;
-      if (navigator.vibrate) {
-        navigator.vibrate(event.data.pattern || 25);
+      if (!event.data || !event.data.type) return;
+      if (event.data.type === "HK_PUSH_HELLO") {
+        hkIframeSource = event.source;
+        hkSendSubToIframe();
+        return;
+      }
+      if (event.data.type === "HK_VIBRATE") {
+        if (!hkIframeSource && event.source) hkIframeSource = event.source;
+        if (navigator.vibrate) {
+          navigator.vibrate(event.data.pattern || 25);
+        }
       }
     });
   </script>
